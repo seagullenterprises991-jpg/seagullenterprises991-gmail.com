@@ -1,0 +1,6 @@
+{
+  "name": "Seagull Finance",
+  "description": "Private finance agreement, customer, attendance, payment, and field marketing visit management system for Seagull Enterprises Private Finance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Seagull Finance</string>
+    <string name="company_full_name">SEAGULL ENTERPRISES PRIVATE FINANCE</string>
+    <string name="company_public_name">SANTOSH . S. HARCHANDE</string>
+    <string name="company_contact">9867365562</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_customers">Customers</string>
+    <string name="nav_visits">Field Visits</string>
+    <string name="nav_attendance">Attendance</string>
+    <string name="nav_more">More</string>
+</resources>

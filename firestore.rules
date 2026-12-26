@@ -1,0 +1,408 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'seagullenterprises991@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isFinanceCategory(val) {
+      return val in ['VEHICLE_MORTGAGE', 'PROPERTY_LOCK_KEY', 'PERSONAL_FINANCE', 'PRIVATE_FINANCE'];
+    }
+
+    function isStaffRole(val) {
+      return val in ['ADMIN_OWNER', 'ADMIN_SIR', 'EMPLOYEE_FIELD', 'EMPLOYEE_OFFICE'];
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Helpers ---
+    function isValidCompanyConfig(data) {
+      return data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 160 &&
+        data.publicName is string && data.publicName.size() >= 1 && data.publicName.size() <= 160 &&
+        data.contact is string && data.contact.size() >= 1 && data.contact.size() <= 40 &&
+        data.setupCompleted is bool &&
+        data.agreementDraftTitle is string && data.agreementDraftTitle.size() <= 200 &&
+        data.agreementDraftBody is string && data.agreementDraftBody.size() <= 40000 &&
+        data.updatedByUid is string && data.updatedByUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminMarker(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.role in ['ADMIN_OWNER', 'ADMIN_SIR'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 140 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        isStaffRole(data.role) &&
+        data.designation is string && data.designation.size() <= 100 &&
+        data.active is bool &&
+        data.canGenerateAgreement is bool &&
+        data.canEditVisits is bool &&
+        data.canViewAllCustomers is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStaffInvite(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 140 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        isStaffRole(data.role) &&
+        data.designation is string && data.designation.size() <= 100 &&
+        data.active is bool &&
+        data.canGenerateAgreement is bool &&
+        data.canEditVisits is bool &&
+        data.canViewAllCustomers is bool &&
+        data.claimedUid is string && data.claimedUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomer(data) {
+      return data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 140 &&
+        data.mobile is string && data.mobile.size() >= 5 && data.mobile.size() <= 25 &&
+        data.address is string && data.address.size() <= 400 &&
+        data.vehicleNumber is string && data.vehicleNumber.size() <= 40 &&
+        data.vehicleDetails is string && data.vehicleDetails.size() <= 300 &&
+        isFinanceCategory(data.financeCategory) &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 140 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEnquiry(data) {
+      return data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 140 &&
+        data.mobile is string && data.mobile.size() >= 5 && data.mobile.size() <= 25 &&
+        isFinanceCategory(data.serviceRequired) &&
+        data.enquiryDate is string && data.enquiryDate.size() <= 20 &&
+        data.followUpDate is string && data.followUpDate.size() <= 20 &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        data.status in ['NEW', 'FOLLOW_UP', 'CONVERTED', 'NOT_INTERESTED'] &&
+        data.assignedToUid is string && data.assignedToUid.size() <= 128 &&
+        data.assignedToName is string && data.assignedToName.size() <= 140 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 140 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAgreement(data) {
+      return data.customerId is string && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 140 &&
+        data.mobile is string && data.mobile.size() >= 5 && data.mobile.size() <= 25 &&
+        data.vehicleNumber is string && data.vehicleNumber.size() <= 40 &&
+        isFinanceCategory(data.financeCategory) &&
+        data.agreementDate is string && data.agreementDate.size() <= 20 &&
+        data.draftTitle is string && data.draftTitle.size() <= 200 &&
+        data.generatedContent is string && data.generatedContent.size() >= 1 && data.generatedContent.size() <= 50000 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 140 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPayment(data) {
+      return data.customerId is string && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 140 &&
+        data.mobile is string && data.mobile.size() >= 5 && data.mobile.size() <= 25 &&
+        data.amountReceived is number && data.amountReceived > 0 && data.amountReceived <= 1000000000 &&
+        data.paymentDate is string && data.paymentDate.size() <= 20 &&
+        data.paymentMode in ['CASH', 'UPI', 'BANK_TRANSFER', 'OTHER'] &&
+        data.referenceNumber is string && data.referenceNumber.size() <= 120 &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.verificationStatus in ['PENDING', 'VERIFIED'] &&
+        data.verifiedByUid is string && data.verifiedByUid.size() <= 128 &&
+        data.verifiedByName is string && data.verifiedByName.size() <= 140 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 140 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return data.employeeUid is string && data.employeeUid.size() >= 1 && data.employeeUid.size() <= 128 &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 140 &&
+        data.dateKey is string && data.dateKey.size() == 10 &&
+        data.monthKey is string && data.monthKey.size() == 7 &&
+        isValidTimestamp(data.checkInTime) &&
+        (!('checkOutTime' in data) || data.checkOutTime == null || isValidTimestamp(data.checkOutTime)) &&
+        data.checkInLabel is string && data.checkInLabel.size() <= 30 &&
+        data.checkOutLabel is string && data.checkOutLabel.size() <= 30 &&
+        data.workingMinutes is int && data.workingMinutes >= 0 && data.workingMinutes <= 1440 &&
+        data.lateArrival is bool &&
+        data.status in ['PRESENT', 'COMPLETED', 'CORRECTED'] &&
+        data.correctionNote is string && data.correctionNote.size() <= 500 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMarketingVisit(data) {
+      return data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 160 &&
+        data.contactPerson is string && data.contactPerson.size() <= 140 &&
+        data.mobile is string && data.mobile.size() <= 25 &&
+        data.mobileConsent is bool &&
+        data.area is string && data.area.size() >= 1 && data.area.size() <= 120 &&
+        data.address is string && data.address.size() <= 400 &&
+        data.visitDate is string && data.visitDate.size() == 10 &&
+        data.monthKey is string && data.monthKey.size() == 7 &&
+        data.visitTimeLabel is string && data.visitTimeLabel.size() <= 30 &&
+        data.purpose is string && data.purpose.size() <= 300 &&
+        data.discussionNotes is string && data.discussionNotes.size() <= 2000 &&
+        data.followUpRequired is bool &&
+        data.followUpDate is string && data.followUpDate.size() <= 20 &&
+        data.photoBase64 is string && data.photoBase64.size() <= 500000 &&
+        data.optionalLocation is string && data.optionalLocation.size() <= 200 &&
+        data.employeeUid is string && data.employeeUid.size() >= 1 && data.employeeUid.size() <= 128 &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 140 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.type in ['EMPLOYEE_IN', 'EMPLOYEE_OUT', 'NEW_CUSTOMER', 'NEW_ENQUIRY', 'AGREEMENT_GENERATED', 'PAYMENT_SUBMITTED', 'MARKETING_VISIT', 'VISIT_PHOTO', 'FOLLOW_UP_DUE'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.employeeUid is string && data.employeeUid.size() <= 128 &&
+        data.employeeName is string && data.employeeName.size() <= 140 &&
+        data.targetRole in ['ADMIN', 'EMPLOYEE'] &&
+        data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+        data.read is bool &&
+        data.dateLabel is string && data.dateLabel.size() <= 30 &&
+        data.timeLabel is string && data.timeLabel.size() <= 30 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.action is string && data.action.size() >= 1 && data.action.size() <= 100 &&
+        data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 60 &&
+        data.entityId is string && data.entityId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 600 &&
+        data.performedByUid is string && data.performedByUid.size() >= 1 && data.performedByUid.size() <= 128 &&
+        data.performedByName is string && data.performedByName.size() <= 140 &&
+        data.dateLabel is string && data.dateLabel.size() <= 30 &&
+        data.timeLabel is string && data.timeLabel.size() <= 30 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Company Config (branding & master agreement draft)
+    match /company_config/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(docId) && isValidCompanyConfig(incoming()) &&
+        incoming().keys().hasAll(['companyName', 'publicName', 'contact', 'setupCompleted', 'agreementDraftTitle', 'agreementDraftBody', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['companyName', 'publicName', 'contact', 'setupCompleted', 'agreementDraftTitle', 'agreementDraftBody', 'updatedByUid', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() && isValidId(docId) && isValidCompanyConfig(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'publicName', 'contact', 'setupCompleted', 'agreementDraftTitle', 'agreementDraftBody', 'updatedByUid', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Trusted Admin Markers
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminMarker(incoming()) &&
+        incoming().userId == uid &&
+        incoming().keys().hasAll(['userId', 'role', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'role', 'createdAt']);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // 3. Users / Staff Profiles
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll(['userId', 'email', 'fullName', 'phone', 'role', 'designation', 'active', 'canGenerateAgreement', 'canEditVisits', 'canViewAllCustomers', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'fullName', 'phone', 'role', 'designation', 'active', 'canGenerateAgreement', 'canEditVisits', 'canViewAllCustomers', 'createdAt', 'updatedAt']) &&
+        (isAdmin() || (request.auth.uid == userId && incoming().role in ['EMPLOYEE_FIELD', 'EMPLOYEE_OFFICE'] && incoming().active == true));
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'role', 'designation', 'active', 'canGenerateAgreement', 'canEditVisits', 'canViewAllCustomers', 'updatedAt'])) ||
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // 4. Staff Invites (roster configured during first-time setup / employee management)
+    match /staff_invites/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId) && (isAdmin() || (request.auth.token.email_verified == true && existing().email == request.auth.token.email));
+      allow list: if isAdmin() || (isSignedIn() && request.auth.token.email_verified == true && resource.data.email == request.auth.token.email);
+      allow create: if isAdmin() && isValidId(inviteId) && isValidStaffInvite(incoming()) &&
+        incoming().keys().hasAll(['email', 'fullName', 'phone', 'role', 'designation', 'active', 'canGenerateAgreement', 'canEditVisits', 'canViewAllCustomers', 'claimedUid', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['email', 'fullName', 'phone', 'role', 'designation', 'active', 'canGenerateAgreement', 'canEditVisits', 'canViewAllCustomers', 'claimedUid', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(inviteId) && isValidStaffInvite(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'phone', 'role', 'designation', 'active', 'canGenerateAgreement', 'canEditVisits', 'canViewAllCustomers', 'claimedUid', 'updatedAt'])) ||
+          (request.auth.token.email_verified == true && existing().email == request.auth.token.email && existing().claimedUid == '' && incoming().claimedUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(inviteId);
+    }
+
+    // 5. Customers
+    match /customers/{customerId} {
+      allow get: if isSignedIn() && isValidId(customerId) && (isAdmin() || existing().createdByUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.createdByUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(customerId) && isValidCustomer(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll(['fullName', 'mobile', 'address', 'vehicleNumber', 'vehicleDetails', 'financeCategory', 'notes', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['fullName', 'mobile', 'address', 'vehicleNumber', 'vehicleDetails', 'financeCategory', 'notes', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(customerId) && isValidCustomer(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        (isAdmin() || existing().createdByUid == request.auth.uid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobile', 'address', 'vehicleNumber', 'vehicleDetails', 'financeCategory', 'notes', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(customerId);
+    }
+
+    // 6. Enquiries
+    match /enquiries/{enquiryId} {
+      allow get: if isSignedIn() && isValidId(enquiryId) && (isAdmin() || existing().assignedToUid == request.auth.uid || existing().createdByUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && (resource.data.assignedToUid == request.auth.uid || resource.data.createdByUid == request.auth.uid));
+      allow create: if isSignedIn() && isValidId(enquiryId) && isValidEnquiry(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll(['customerName', 'mobile', 'serviceRequired', 'enquiryDate', 'followUpDate', 'notes', 'status', 'assignedToUid', 'assignedToName', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['customerName', 'mobile', 'serviceRequired', 'enquiryDate', 'followUpDate', 'notes', 'status', 'assignedToUid', 'assignedToName', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(enquiryId) && isValidEnquiry(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'mobile', 'serviceRequired', 'enquiryDate', 'followUpDate', 'notes', 'status', 'assignedToUid', 'assignedToName', 'updatedAt'])) ||
+          ((existing().assignedToUid == request.auth.uid || existing().createdByUid == request.auth.uid) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'followUpDate', 'notes', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(enquiryId);
+    }
+
+    // 7. Agreements
+    match /agreements/{agreementId} {
+      allow get: if isSignedIn() && isValidId(agreementId) && (isAdmin() || existing().createdByUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.createdByUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(agreementId) && isValidAgreement(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll(['customerId', 'customerName', 'mobile', 'vehicleNumber', 'financeCategory', 'agreementDate', 'draftTitle', 'generatedContent', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['customerId', 'customerName', 'mobile', 'vehicleNumber', 'financeCategory', 'agreementDate', 'draftTitle', 'generatedContent', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() && isValidId(agreementId) && isValidAgreement(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'mobile', 'vehicleNumber', 'financeCategory', 'agreementDate', 'draftTitle', 'generatedContent', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(agreementId);
+    }
+
+    // 8. Payments
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (isAdmin() || existing().createdByUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.createdByUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(paymentId) && isValidPayment(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        (isAdmin() || incoming().verificationStatus == 'PENDING') &&
+        incoming().keys().hasAll(['customerId', 'customerName', 'mobile', 'amountReceived', 'paymentDate', 'paymentMode', 'referenceNumber', 'notes', 'verificationStatus', 'verifiedByUid', 'verifiedByName', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['customerId', 'customerName', 'mobile', 'amountReceived', 'paymentDate', 'paymentMode', 'referenceNumber', 'notes', 'verificationStatus', 'verifiedByUid', 'verifiedByName', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() && isValidId(paymentId) && isValidPayment(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['amountReceived', 'paymentDate', 'paymentMode', 'referenceNumber', 'notes', 'verificationStatus', 'verifiedByUid', 'verifiedByName', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    // 9. Attendance IN/OUT
+    match /attendance/{attendanceId} {
+      allow get: if isSignedIn() && isValidId(attendanceId) && (isAdmin() || existing().employeeUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.employeeUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+        incoming().employeeUid == request.auth.uid &&
+        incoming().status == 'PRESENT' &&
+        incoming().keys().hasAll(['employeeUid', 'employeeName', 'dateKey', 'monthKey', 'checkInTime', 'checkInLabel', 'checkOutLabel', 'workingMinutes', 'lateArrival', 'status', 'correctionNote', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['employeeUid', 'employeeName', 'dateKey', 'monthKey', 'checkInTime', 'checkOutTime', 'checkInLabel', 'checkOutLabel', 'workingMinutes', 'lateArrival', 'status', 'correctionNote', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+        incoming().employeeUid == existing().employeeUid &&
+        incoming().dateKey == existing().dateKey &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['checkInTime', 'checkOutTime', 'checkInLabel', 'checkOutLabel', 'workingMinutes', 'lateArrival', 'status', 'correctionNote', 'updatedAt'])) ||
+          (existing().employeeUid == request.auth.uid && existing().checkOutLabel == '' && incoming().status == 'COMPLETED' && incoming().diff(existing()).affectedKeys().hasOnly(['checkOutTime', 'checkOutLabel', 'workingMinutes', 'status', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 10. Marketing Field Visits
+    match /marketing_visits/{visitId} {
+      allow get: if isSignedIn() && isValidId(visitId) && (isAdmin() || existing().employeeUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.employeeUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(visitId) && isValidMarketingVisit(incoming()) &&
+        incoming().employeeUid == request.auth.uid &&
+        incoming().keys().hasAll(['shopName', 'contactPerson', 'mobile', 'mobileConsent', 'area', 'address', 'visitDate', 'monthKey', 'visitTimeLabel', 'purpose', 'discussionNotes', 'followUpRequired', 'followUpDate', 'photoBase64', 'optionalLocation', 'employeeUid', 'employeeName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['shopName', 'contactPerson', 'mobile', 'mobileConsent', 'area', 'address', 'visitDate', 'monthKey', 'visitTimeLabel', 'purpose', 'discussionNotes', 'followUpRequired', 'followUpDate', 'photoBase64', 'optionalLocation', 'employeeUid', 'employeeName', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(visitId) && isValidMarketingVisit(incoming()) &&
+        incoming().employeeUid == existing().employeeUid &&
+        incoming().createdAt == existing().createdAt &&
+        (isAdmin() || existing().employeeUid == request.auth.uid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'contactPerson', 'mobile', 'mobileConsent', 'area', 'address', 'purpose', 'discussionNotes', 'followUpRequired', 'followUpDate', 'photoBase64', 'optionalLocation', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(visitId);
+    }
+
+    // 11. Notifications
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (isAdmin() || existing().recipientUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.recipientUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        (isAdmin() || (incoming().employeeUid == request.auth.uid && incoming().targetRole == 'ADMIN' && incoming().recipientUid == 'ADMIN_BROADCAST')) &&
+        incoming().keys().hasAll(['type', 'title', 'message', 'employeeUid', 'employeeName', 'targetRole', 'recipientUid', 'read', 'dateLabel', 'timeLabel', 'createdAt']) &&
+        incoming().keys().hasOnly(['type', 'title', 'message', 'employeeUid', 'employeeName', 'targetRole', 'recipientUid', 'read', 'dateLabel', 'timeLabel', 'createdAt']);
+      allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        (isAdmin() || existing().recipientUid == request.auth.uid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // 12. Audit Logs (append-only)
+    match /audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        incoming().performedByUid == request.auth.uid &&
+        incoming().keys().hasAll(['action', 'entityType', 'entityId', 'summary', 'performedByUid', 'performedByName', 'dateLabel', 'timeLabel', 'createdAt']) &&
+        incoming().keys().hasOnly(['action', 'entityType', 'entityId', 'summary', 'performedByUid', 'performedByName', 'dateLabel', 'timeLabel', 'createdAt']);
+      allow update, delete: if false;
+    }
+  }
+}
